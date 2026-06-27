@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Audiências{% endblock %}
+{% block content %}
+
+{% set STATUS_COLOR = {
+  'Agendada':'bg-blue-900 text-blue-300',
+  'Realizada':'bg-green-900 text-green-300',
+  'Cancelada':'bg-red-900 text-red-300'
+} %}
+
+<div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+  <h1 class="text-2xl font-bold text-white">📋 Audiências</h1>
+  <a href="/nova" class="btn-primary text-sm">➕ Nova</a>
+</div>
+
+<!-- Filtros -->
+<form method="get" class="card p-3 rounded-xl mb-4 flex flex-wrap gap-2 items-end">
+  <div class="flex-1 min-w-36">
+    <label class="text-xs text-slate-400 block mb-1">Buscar</label>
+    <input name="q" value="{{ q }}" placeholder="cliente, vara, advogado…">
+  </div>
+  <div class="min-w-32">
+    <label class="text-xs text-slate-400 block mb-1">Status</label>
+    <select name="status">
+      <option value="">Todos</option>
+      {% for s in ['Agendada','Realizada','Cancelada'] %}
+      <option value="{{s}}" {{ 'selected' if status==s }}>{{s}}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="min-w-32">
+    <label class="text-xs text-slate-400 block mb-1">Advogado</label>
+    <select name="adv">
+      <option value="">Todos</option>
+      {% for a in advs %}
+      <option value="{{a}}" {{ 'selected' if adv==a }}>{{a}}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn-primary text-sm">🔍 Filtrar</button>
+  <a href="/audiencias" class="text-slate-400 text-sm self-center hover:text-white">Limpar</a>
+</form>
+
+<p class="text-xs text-slate-500 mb-3">{{ items|length }} resultado(s)</p>
+
+<!-- Lista -->
+{% set cur_month = namespace(val='') %}
+<div class="space-y-1">
+{% for a in items %}
+  {% set month_key = a.data.strftime('%B %Y') if a.data else '—' %}
+  {% if month_key != cur_month.val %}
+    {% set cur_month.val = month_key %}
+    <div class="text-xs text-slate-600 font-bold uppercase tracking-widest px-2 pt-4 pb-1">── {{ month_key }} ──</div>
+  {% endif %}
+
+  {% set is_marcos = a.advogado.strip().lower() == 'marcos' %}
+  {% set bar_color = 'bg-orange-500' if is_marcos else
+    ('bg-blue-500' if a.status=='Agendada' else
+     ('bg-green-500' if a.status=='Realizada' else 'bg-red-500')) %}
+  {% set bg_color = 'bg-amber-950/40' if is_marcos else 'card' %}
+
+  <div class="{{ bg_color }} {{ 'ring-1 ring-orange-500/40' if is_marcos }} flex gap-3 p-3 rounded-xl">
+    <div class="w-1 rounded-full shrink-0 {{ bar_color }}"></div>
+    <div class="flex-1 min-w-0">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        <span class="text-sm font-bold text-slate-100">📅 {{ a.data.strftime('%d/%m/%Y') if a.data else '—' }}</span>
+        <span class="text-sm text-slate-300">🕐 {{ a.hora or '—' }}</span>
+        <span class="text-sm {{ 'text-orange-400 font-bold' if is_marcos else 'text-slate-400' }}">👤 {{ a.advogado }}</span>
+      </div>
+      <div class="text-sm font-bold mt-0.5 {{ 'text-orange-300' if is_marcos else 'text-white' }}">⚖️ {{ a.cliente or '—' }}</div>
+      <div class="text-xs text-slate-400">🏛 {{ a.vara or '—' }}{% if a.tipo %} · [{{a.tipo}}]{% endif %}</div>
+      {% if a.obs and a.obs != 'None' %}<div class="text-xs text-slate-500 italic mt-0.5">📝 {{a.obs}}</div>{% endif %}
+    </div>
+    <div class="flex flex-col items-end gap-2 shrink-0">
+      <span class="text-xs font-bold px-2 py-1 rounded-full {{ STATUS_COLOR.get(a.status,'bg-slate-700 text-slate-300') }}">{{ a.status }}</span>
+      <a href="/editar/{{ a.id }}" class="text-xs text-blue-400 hover:text-blue-300">✏️ editar</a>
+    </div>
+  </div>
+{% else %}
+  <p class="text-slate-500 text-center py-10">Nenhuma audiência encontrada.</p>
+{% endfor %}
+</div>
+{% endblock %}

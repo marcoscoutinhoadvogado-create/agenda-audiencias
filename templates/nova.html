@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Editar' if edit else 'Nova' }} Audiência{% endblock %}
+{% block content %}
+
+<div class="max-w-xl mx-auto">
+  <div class="flex items-center gap-3 mb-6">
+    <a href="{{ '/audiencias' if edit else '/' }}" class="text-slate-400 hover:text-white text-xl">←</a>
+    <h1 class="text-2xl font-bold text-white">{{ '✏️ Editar' if edit else '➕ Nova' }} Audiência</h1>
+  </div>
+
+  <div class="card rounded-2xl p-5">
+    <form method="post">
+      <div class="grid grid-cols-2 gap-4">
+
+        <!-- Data -->
+        <div>
+          <label class="text-xs text-slate-400 font-bold block mb-1">Data</label>
+          <input type="date" name="data" required
+            value="{{ edit.data.strftime('%Y-%m-%d') if edit else prefill }}">
+        </div>
+
+        <!-- Hora -->
+        <div>
+          <label class="text-xs text-slate-400 font-bold block mb-1">Hora</label>
+          <input type="time" name="hora"
+            value="{{ edit.hora if edit else '09:00' }}">
+        </div>
+
+        <!-- Advogado -->
+        <div>
+          <label class="text-xs text-slate-400 font-bold block mb-1">Advogado</label>
+          <select name="advogado">
+            {% for adv in ['Marcos','Arabela','Wagner','Euro','OAB','Veronica'] %}
+            <option value="{{adv}}" {{ 'selected' if edit and edit.advogado==adv }}>{{adv}}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Status -->
+        <div>
+          <label class="text-xs text-slate-400 font-bold block mb-1">Status</label>
+          <select name="status">
+            {% for s in ['Agendada','Realizada','Cancelada','Confirmada'] %}
+            <option value="{{s}}" {{ 'selected' if edit and edit.status==s }}>{{s}}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Cliente -->
+        <div class="col-span-2">
+          <label class="text-xs text-slate-400 font-bold block mb-1">Cliente / Caso</label>
+          <input type="text" name="cliente" placeholder="Nome do cliente"
+            value="{{ edit.cliente if edit else '' }}">
+        </div>
+
+        <!-- Vara -->
+        <div class="col-span-2">
+          <label class="text-xs text-slate-400 font-bold block mb-1">Vara / Local</label>
+          <input type="text" name="vara" placeholder="Ex: 2 VT ZS"
+            value="{{ edit.vara if edit else '' }}">
+        </div>
+
+        <!-- Tipo -->
+        <div class="col-span-2">
+          <label class="text-xs text-slate-400 font-bold block mb-1">Tipo</label>
+          <select name="tipo">
+            {% for t in ['Presencial','Online','Una',''] %}
+            <option value="{{t}}" {{ 'selected' if edit and edit.tipo==t }}>{{ t or '—' }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Obs -->
+        <div class="col-span-2">
+          <label class="text-xs text-slate-400 font-bold block mb-1">Observações</label>
+          <textarea name="obs" rows="3" placeholder="Anotações…">{{ edit.obs if edit else '' }}</textarea>
+        </div>
+
+      </div>
+
+      <!-- Botões -->
+      <div class="flex gap-3 mt-5">
+        <button type="submit" class="btn-primary flex-1 text-center text-sm">
+          💾 {{ 'Salvar alterações' if edit else 'Criar audiência' }}
+        </button>
+        <a href="{{ '/audiencias' if edit else '/' }}" class="text-slate-400 text-sm self-center hover:text-white">Cancelar</a>
+      </div>
+    </form>
+
+    <!-- Deletar (só na edição) -->
+    {% if edit %}
+    <form method="post" action="/deletar/{{ edit.id }}"
+          onsubmit="return confirm('Excluir esta audiência definitivamente?')"
+          class="mt-4 border-t border-slate-700 pt-4">
+      <button type="submit" class="btn-danger w-full text-center">🗑 Excluir audiência</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

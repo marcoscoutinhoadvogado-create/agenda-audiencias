@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Agenda de Audiências{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50:'#eff6ff',500:'#3b82f6',600:'#2563eb',700:'#1d4ed8',900:'#1e3a8a' },
+            dark:  { 800:'#1e293b',900:'#0f172a',950:'#020617' },
+            marcos:'#f97316'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background:#0f172a; color:#e2e8f0; font-family:'Inter',sans-serif; }
+    .card { background:#1e293b; border-radius:12px; }
+    .pill-agendada  { background:#1e3a8a; color:#93c5fd; border:1px solid #3b82f6; }
+    .pill-realizada { background:#14532d; color:#86efac; border:1px solid #22c55e; }
+    .pill-cancelada { background:#450a0a; color:#fca5a5; border:1px solid #ef4444; }
+    .pill-marcos    { background:#431407; color:#fb923c; border:1px solid #f97316; }
+    .nav-link { display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;
+                color:#94a3b8;font-size:14px;transition:all .15s; }
+    .nav-link:hover,.nav-link.active { background:#1e3a5f; color:#e2e8f0; }
+    .day-col { min-height:80px; }
+    .today-hdr { background:#1d4ed8!important; }
+    input,select,textarea {
+      background:#0f172a!important; color:#e2e8f0!important;
+      border:1px solid #334155!important; border-radius:8px!important;
+      padding:10px 14px; width:100%; outline:none;
+    }
+    input:focus,select:focus,textarea:focus { border-color:#3b82f6!important; }
+    .btn-primary { background:#1d4ed8;color:#fff;border-radius:8px;padding:10px 20px;
+                   font-weight:600;transition:background .15s; }
+    .btn-primary:hover { background:#1e40af; }
+    .btn-danger  { background:#7f1d1d;color:#fca5a5;border-radius:8px;padding:6px 14px;
+                   font-size:12px;transition:background .15s; }
+    .btn-danger:hover { background:#991b1b; }
+    ::-webkit-scrollbar{width:6px} ::-webkit-scrollbar-track{background:#0f172a}
+    ::-webkit-scrollbar-thumb{background:#334155;border-radius:3px}
+  </style>
+</head>
+<body class="min-h-screen flex flex-col md:flex-row">
+
+  <!-- Sidebar -->
+  <aside class="w-full md:w-56 md:min-h-screen bg-dark-950 flex md:flex-col p-3 md:py-6 gap-1 md:gap-1 overflow-x-auto md:overflow-visible shrink-0" style="background:#020617">
+    <div class="hidden md:block px-3 pb-4">
+      <div class="text-lg font-bold text-white">⚖️ Audiências</div>
+      <div class="text-xs text-slate-500 mt-1">Escritório MC</div>
+    </div>
+    <a href="/"        class="nav-link {% if request.path=='/' %}active{% endif %}">🏠 <span class="hidden md:inline">Dashboard</span></a>
+    <a href="/audiencias"    class="nav-link {% if request.path=='/audiencias' %}active{% endif %}">📋 <span class="hidden md:inline">Todas</span></a>
+    <a href="/audiencias?status=Agendada"  class="nav-link">🔵 <span class="hidden md:inline">Agendadas</span></a>
+    <a href="/audiencias?status=Realizada" class="nav-link">✅ <span class="hidden md:inline">Realizadas</span></a>
+    <a href="/audiencias?status=Cancelada" class="nav-link">❌ <span class="hidden md:inline">Canceladas</span></a>
+    <a href="/nova"    class="nav-link {% if request.path=='/nova' %}active{% endif %}">➕ <span class="hidden md:inline">Nova</span></a>
+  </aside>
+
+  <!-- Main -->
+  <main class="flex-1 overflow-y-auto p-4 md:p-6">
+    {% block content %}{% endblock %}
+  </main>
+
+</body>
+</html>

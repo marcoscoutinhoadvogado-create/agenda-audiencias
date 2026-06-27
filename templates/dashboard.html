@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Audiências{% endblock %}
+{% block content %}
+
+{% set DIAS = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'] %}
+{% set STATUS_COLOR = {'Agendada':'pill-agendada','Realizada':'pill-realizada','Cancelada':'pill-cancelada'} %}
+
+<!-- Header -->
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-2xl font-bold text-white">🏠 Dashboard</h1>
+  <span class="text-slate-400 text-sm">{{ today.strftime('%d/%m/%Y') }}</span>
+</div>
+
+<!-- Stat cards -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+  {% for emoji,label,val,color in [
+    ('📅','Hoje',hoje,'text-blue-400'),
+    ('🗓','Esta semana',semana,'text-purple-400'),
+    ('✅','Realizadas',realizadas,'text-green-400'),
+    ('❌','Canceladas',canceladas,'text-red-400')
+  ] %}
+  <div class="card p-4 text-center">
+    <div class="text-2xl">{{emoji}}</div>
+    <div class="text-3xl font-bold mt-1 {{color}}">{{val}}</div>
+    <div class="text-xs text-slate-400 mt-1">{{label}}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Layout: semanas + calendário -->
+<div class="flex flex-col xl:flex-row gap-4">
+
+  <!-- Coluna principal -->
+  <div class="flex-1 min-w-0">
+
+    <!-- Semana atual -->
+    <h2 class="text-base font-bold text-slate-200 mb-2">📆 Audiências desta Semana</h2>
+    <div class="grid grid-cols-7 gap-1 mb-6">
+      {% for dia, aud_list in week_this.items() %}
+      {% set is_today = (dia == today) %}
+      {% set is_past  = (dia < today) %}
+      <div class="card rounded-xl overflow-hidden {{ 'ring-2 ring-blue-500' if is_today }}">
+        <!-- cabeçalho do dia -->
+        <div class="text-center py-2 px-1 {{ 'today-hdr' if is_today else 'bg-slate-800' }}">
+          <div class="text-xs font-bold {{ 'text-white' if is_today else ('text-slate-600' if is_past else 'text-slate-400') }}">{{ DIAS[dia.weekday()] }}</div>
+          <div class="text-xs {{ 'text-blue-200' if is_today else ('text-slate-600' if is_past else 'text-slate-500') }}">{{ dia.strftime('%d/%m') }}</div>
+        </div>
+        <!-- audiências -->
+        <div class="p-1 space-y-1 day-col">
+          {% if not aud_list %}
+            <div class="text-center text-slate-700 text-xs py-3">—</div>
+          {% else %}
+            {% for a in aud_list %}
+            {% set is_marcos = a.advogado.strip().lower() == 'marcos' %}
+            <a href="/editar/{{a.id}}" class="block rounded p-1 text-xs {{ 'pill-marcos' if is_marcos else STATUS_COLOR.get(a.status,'') }}">
+              <div class="font-bold">{{ a.hora or '—' }}</div>
+              <div class="truncate">{{ (a.cliente or a.advogado or '—')[:12] }}</div>
+              <div class="truncate opacity-70">👤 {{ a.advogado[:8] if a.advogado else '' }}</div>
+            </a>
+            {% endfor %}
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Próxima semana -->
+    <h2 class="text-base font-bold text-slate-200 mb-2">📅 Audiências da Próxima Semana</h2>
+    <div class="grid grid-cols-7 gap-1 mb-6">
+      {% for dia, aud_list in week_next.items() %}
+      <div class="card rounded-xl overflow-hidden">
+        <div class="text-center py-2 px-1 bg-slate-800">
+          <div class="text-xs font-bold text-slate-400">{{ DIAS[dia.weekday()] }}</div>
+          <div class="text-xs text-slate-500">{{ dia.strftime('%d/%m') }}</div>
+        </div>
+        <div class="p-1 space-y-1 day-col">
+          {% if not aud_list %}
+            <div class="text-center text-slate-700 text-xs py-3">—</div>
+          {% else %}
+            {% for a in aud_list %}
+            {% set is_marcos = a.advogado.strip().lower() == 'marcos' %}
+            <a href="/editar/{{a.id}}" class="block rounded p-1 text-xs {{ 'pill-marcos' if is_marcos else STATUS_COLOR.get(a.status,'') }}">
+              <div class="font-bold">{{ a.hora or '—' }}</div>
+              <div class="truncate">{{ (a.cliente or a.advogado or '—')[:12] }}</div>
+              <div class="truncate opacity-70">👤 {{ a.advogado[:8] if a.advogado else '' }}</div>
+            </a>
+            {% endfor %}
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Próximas audiências -->
+    <h2 class="text-base font-bold text-slate-200 mb-2">⏰ Próximas Audiências</h2>
+    <div class="space-y-2">
+      {% for a in proximas %}
+      {% set is_marcos = a.advogado.strip().lower() == 'marcos' %}
+      <a href="/editar/{{a.id}}" class="card flex gap-3 p-3 rounded-xl hover:ring-1 hover:ring-blue-500 transition-all block">
+        <div class="w-1 rounded-full shrink-0 {{ 'bg-orange-500' if is_marcos else ('bg-blue-500' if a.status=='Agendada' else 'bg-green-500') }}"></div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-sm font-bold text-slate-100">📅 {{ a.data.strftime('%d/%m/%Y') }}</span>
+            <span class="text-sm text-slate-300">🕐 {{ a.hora or '—' }}</span>
+            <span class="text-sm {{ 'text-orange-400 font-bold' if is_marcos else 'text-slate-400' }}">👤 {{ a.advogado }}</span>
+          </div>
+          <div class="text-sm font-bold mt-1 {{ 'text-orange-300' if is_marcos else 'text-white' }}">⚖️ {{ a.cliente or '—' }}</div>
+          <div class="text-xs text-slate-400 mt-0.5">🏛 {{ a.vara or '—' }} {% if a.tipo %}· [{{a.tipo}}]{% endif %}</div>
+        </div>
+        <span class="text-xs font-bold px-2 py-1 rounded-full shrink-0 self-start
+          {{ 'bg-orange-900 text-orange-300' if is_marcos else
+             ('bg-blue-900 text-blue-300' if a.status=='Agendada' else
+              ('bg-green-900 text-green-300' if a.status=='Realizada' else 'bg-red-900 text-red-300')) }}">
+          {{ a.status }}
+        </span>
+      </a>
+      {% else %}
+      <p class="text-slate-500 text-sm">Nenhuma audiência agendada.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Mini calendário -->
+  <div class="xl:w-64 shrink-0">
+    <div class="card rounded-xl overflow-hidden sticky top-0" id="cal-card">
+      <!-- nav do mês -->
+      <div class="flex items-center justify-between px-4 py-3 bg-slate-800">
+        <button onclick="calNav(-1)" class="text-slate-300 hover:text-white text-lg font-bold px-2">‹</button>
+        <span id="cal-title" class="text-sm font-bold text-slate-200"></span>
+        <button onclick="calNav(+1)" class="text-slate-300 hover:text-white text-lg font-bold px-2">›</button>
+      </div>
+      <!-- grade -->
+      <div class="p-3">
+        <div class="grid grid-cols-7 text-center mb-1">
+          {% for d in ['S','T','Q','Q','S','S','D'] %}
+          <div class="text-xs text-slate-500 font-bold py-1">{{d}}</div>
+          {% endfor %}
+        </div>
+        <div id="cal-grid" class="grid grid-cols-7 gap-0.5 text-center"></div>
+        <div class="flex items-center gap-2 mt-2">
+          <span class="w-2 h-2 rounded-full bg-purple-500 inline-block"></span>
+          <span class="text-xs text-slate-500">com audiência</span>
+        </div>
+      </div>
+      <!-- painel do dia -->
+      <div id="day-panel" class="border-t border-slate-700 px-3 pb-3">
+        <div id="day-title" class="text-sm font-bold text-slate-200 py-2"></div>
+        <div id="day-list"  class="space-y-1 text-xs"></div>
+        <a id="day-btn" href="/nova" class="btn-primary block text-center text-sm mt-3">➕ Agendar neste dia</a>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const TODAY_ISO = "{{ today.isoformat() }}";
+let calYear  = new Date().getFullYear();
+let calMonth = new Date().getMonth(); // 0-based
+let selDate  = TODAY_ISO;
+const MESES  = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho",
+                "Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const STATUS_CLS = {Agendada:'pill-agendada',Realizada:'pill-realizada',Cancelada:'pill-cancelada'};
+
+async function renderCal() {
+  document.getElementById("cal-title").textContent = MESES[calMonth] + " " + calYear;
+  // dias com audiência
+  const res  = await fetch(`/api/mes/${calYear}/${calMonth+1}`);
+  const dias = await res.json();
+  const dSet = new Set(dias);
+
+  const grid = document.getElementById("cal-grid");
+  grid.innerHTML = "";
+
+  const first = new Date(calYear, calMonth, 1);
+  let dow = first.getDay(); // 0=Dom
+  dow = dow === 0 ? 6 : dow - 1; // ajusta para Seg=0
+  for (let i=0;i<dow;i++) grid.insertAdjacentHTML("beforeend","<div></div>");
+
+  const days = new Date(calYear, calMonth+1, 0).getDate();
+  for (let d=1;d<=days;d++) {
+    const iso   = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const isTod = iso === TODAY_ISO;
+    const isSel = iso === selDate;
+    const hasAud= dSet.has(d);
+    let cls = "rounded-full w-8 h-8 flex items-center justify-center mx-auto cursor-pointer text-sm transition-all ";
+    if (isSel)      cls += "bg-blue-600 text-white font-bold";
+    else if (isTod) cls += "bg-blue-900 text-blue-300 font-bold ring-1 ring-blue-500";
+    else if (hasAud)cls += "text-purple-300 font-bold hover:bg-slate-700";
+    else            cls += "text-slate-500 hover:bg-slate-700";
+    grid.insertAdjacentHTML("beforeend",
+      `<div><button class="${cls}" onclick="selectDay('${iso}')">${d}</button></div>`);
+  }
+  await showDay(selDate);
+}
+
+async function showDay(iso) {
+  selDate = iso;
+  const [y,m,d] = iso.split("-");
+  const pretty = `${d}/${m}/${y}`;
+  document.getElementById("day-title").textContent = "📅 " + pretty;
+  document.getElementById("day-btn").href = `/nova?data=${iso}`;
+
+  const res  = await fetch(`/api/dia/${iso}`);
+  const list = await res.json();
+  const el   = document.getElementById("day-list");
+  if (!list.length) {
+    el.innerHTML = '<p class="text-slate-500 py-2">Sem audiências</p>';
+    return;
+  }
+  el.innerHTML = list.map(a => {
+    const marcos = a.advogado.trim().toLowerCase() === "marcos";
+    const cls    = marcos ? "pill-marcos" : (STATUS_CLS[a.status] || "");
+    return `<a href="/editar/${a.id}" class="block rounded p-2 ${cls}">
+      <div class="font-bold">${a.hora || '—'}  ${a.cliente || '—'}</div>
+      <div class="opacity-70">👤 ${a.advogado}  🏛 ${a.vara || '—'}</div>
+    </a>`;
+  }).join("");
+}
+
+function selectDay(iso) { selDate = iso; renderCal(); }
+function calNav(d) {
+  calMonth += d;
+  if (calMonth>11){calMonth=0;calYear++;}
+  if (calMonth<0) {calMonth=11;calYear--;}
+  renderCal();
+}
+
+renderCal();
+</script>
+{% endblock %}
