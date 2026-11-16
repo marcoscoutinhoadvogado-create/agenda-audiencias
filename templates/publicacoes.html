@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Publicações DJEN{% endblock %}
+{% block content %}
+
+{% set SIT = {
+  'agendada':   ('Audiência criada',  'bg-blue-900 text-blue-300'),
+  'atualizada': ('Remarcada',         'bg-amber-900 text-amber-300'),
+  'cancelada':  ('Cancelada',         'bg-red-900 text-red-300'),
+  'revisar':    ('Revisar',           'bg-orange-900 text-orange-300'),
+  'nova':       ('Sem audiência',     'bg-slate-700 text-slate-300')
+} %}
+
+<div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+  <h1 class="text-2xl font-bold text-white">📰 Publicações — DJEN</h1>
+  <form method="post" action="/sync" class="flex items-center gap-2">
+    <select name="dias" style="width:auto">
+      <option value="1">hoje/ontem</option>
+      <option value="3" selected>3 dias</option>
+      <option value="7">7 dias</option>
+      <option value="30">30 dias</option>
+    </select>
+    <button class="btn-primary text-sm" {{ 'disabled' if not configurado }}>🔄 Sincronizar</button>
+  </form>
+</div>
+
+{% if erro %}<div class="card p-3 mb-4 text-red-300 text-sm">⚠️ {{ erro }}</div>{% endif %}
+{% if request.args.get('ok') %}<div class="card p-3 mb-4 text-green-300 text-sm">✅ {{ request.args.get('ok') }}</div>{% endif %}
+{% if not configurado %}
+<div class="card p-3 mb-4 text-amber-300 text-sm">
+  Configure as variáveis <code>DJEN_OAB</code> e <code>DJEN_UF</code> (ou <code>DJEN_NOME</code>) para ativar a sincronização.
+</div>
+{% endif %}
+
+<div class="flex flex-wrap gap-2 mb-4 text-sm">
+  {% for k, label in [('', 'Todas'), ('pendentes', 'Não lidas'), ('revisar', 'Revisar'), ('agendada', 'Criadas'), ('atualizada', 'Remarcadas'), ('cancelada', 'Canceladas'), ('nova', 'Sem audiência')] %}
+  <a href="/publicacoes{{ '?sit=' ~ k if k }}" class="px-3 py-1 rounded-full {{ 'bg-blue-700 text-white' if sit==k else 'bg-slate-800 text-slate-400 hover:text-white' }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+<p class="text-xs text-slate-500 mb-3">{{ itens|length }} publicação(ões)</p>
+
+<div class="space-y-2">
+{% for p in itens %}
+  {% set s = SIT.get(p.situacao, SIT['nova']) %}
+  <div class="card p-3 {{ 'opacity-60' if p.lida }}">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span class="text-sm font-bold text-slate-100">📅 {{ p.disponibilizada.strftime('%d/%m/%Y') if p.disponibilizada }}</span>
+      <span class="text-xs text-slate-400">{{ p.tribunal }} · {{ p.tipo_com }}</span>
+      <span class="text-xs font-bold px-2 py-0.5 rounded-full {{ s[1] }}">{{ s[0] }}</span>
+    </div>
+    <div class="text-sm font-bold text-white mt-1">{{ p.processo_fmt or p.processo }}{% if p.cliente %} · {{ p.cliente }}{% endif %}</div>
+    <div class="text-xs text-slate-400">🏛 {{ p.orgao }}{% if p.classe %} · {{ p.classe }}{% endif %}</div>
+    {% if p.nota %}<div class="text-xs text-orange-300 mt-1">➜ {{ p.nota }}</div>{% endif %}
+    <details class="mt-2">
+      <summary class="text-xs text-blue-400 cursor-pointer">ver texto</summary>
+      <p class="text-xs text-slate-300 mt-2 whitespace-pre-line">{{ p.texto }}</p>
+    </details>
+    <div class="flex gap-4 mt-2 text-xs">
+      {% if p.audiencia_id %}<a href="/editar/{{ p.audiencia_id }}" class="text-blue-400 hover:text-blue-300">✏️ abrir audiência</a>{% endif %}
+      {% if p.link %}<a href="{{ p.link }}" target="_blank" rel="noopener" class="text-blue-400 hover:text-blue-300">🔗 DJEN</a>{% endif %}
+      <form method="post" action="/publicacoes/{{ p.id }}/lida"><button class="text-slate-400 hover:text-white">{{ '↩ marcar não lida' if p.lida else '✔ marcar lida' }}</button></form>
+    </div>
+  </div>
+{% else %}
+  <p class="text-slate-500 text-center py-10">Nenhuma publicação. Clique em Sincronizar.</p>
+{% endfor %}
+</div>
+{% endblock %}

@@ -2,6 +2,7 @@ import os, json
 from datetime import datetime, date, timedelta
 from flask import Flask, render_template, request, redirect, url_for, jsonify
 from flask_sqlalchemy import SQLAlchemy
+import djen
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "mc-escritorio-2026")
@@ -24,6 +25,8 @@ class Audiencia(db.Model):
     vara      = db.Column(db.String(200))
     status    = db.Column(db.String(30), default="Agendada")
     obs       = db.Column(db.Text)
+    processo  = db.Column(db.String(30), index=True)   # CNJ, só dígitos
+    origem    = db.Column(db.String(20), default="manual")  # manual | excel | djen
 
     def to_dict(self):
         return {
@@ -37,7 +40,39 @@ class Audiencia(db.Model):
             "vara":     self.vara or "",
             "status":   self.status or "",
             "obs":      self.obs or "",
+            "processo": self.processo or "",
         }
+
+
+class Publicacao(db.Model):
+    """Comunicação do DJEN já baixada. ``djen_id`` impede duplicidade."""
+    id          = db.Column(db.Integer, primary_key=True)
+    djen_id     = db.Column(db.String(40), unique=True, nullable=False)
+    disponibilizada = db.Column(db.Date, index=True)
+    tribunal    = db.Column(db.String(10))
+    orgao       = db.Column(db.String(250))
+    processo    = db.Column(db.String(30), index=True)
+    processo_fmt = db.Column(db.String(30))
+    tipo_com    = db.Column(db.String(80))
+    classe      = db.Column(db.String(150))
+    cliente     = db.Column(db.String(200))
+    texto       = db.Column(db.Text)
+    link        = db.Column(db.String(300))
+    # nova = sem audiência | agendada | atualizada | cancelada | revisar
+    situacao    = db.Column(db.String(20), default="nova", index=True)
+    nota        = db.Column(db.String(300))
+    lida        = db.Column(db.Boolean, default=False)
+    audiencia_id = db.Column(db.Integer, db.ForeignKey("audiencia.id"))
+
+def migrar_colunas():
+    """create_all não altera tabelas existentes: acrescenta colunas novas."""
+    from sqlalchemy import inspect, text
+    cols = {c["name"] for c in inspect(db.engine).get_columns("audiencia")}
+    with db.engine.begin() as conn:
+        if "processo" not in cols:
+            conn.execute(text("ALTER TABLE audiencia ADD COLUMN processo VARCHAR(30)"))
+        if "origem" not in cols:
+            conn.execute(text("ALTER TABLE audiencia ADD COLUMN origem VARCHAR(20) DEFAULT 'manual'"))
 
 # ── Import Excel ──────────────────────────────────────────────────────────────
 
@@ -183,6 +218,158 @@ def api_mes(ano, mes):
     dias = list({a.data.day for a in items})
     return jsonify(dias)
 
+# ── DJEN: tratamento das publicações ──────────────────────────────────────────
+
+def _somente_digitos(v):
+    return "".join(ch for ch in (v or "") if ch.isdigit())
+
+
+def tratar_publicacao(pub, info):
+    """Aplica na agenda o que a publicação determina. Preenche situacao/nota."""
+    if not info:
+        pub.situacao, pub.nota = "nova", ""
+        return
+    acao, d, hora = info["acao"], info["data"], info["hora"]
+    abertas = Audiencia.query.filter_by(processo=pub.processo, status="Agendada").all() \
+        if pub.processo else []
+    rotulo = " · ".join(x for x in (info["tipo"], info["modalidade"]) if x)
+
+    if acao == "cancelada":
+        alvo = [a for a in abertas if d is None or a.data == d]
+        if len(alvo) == 1:
+            alvo[0].status = "Cancelada"
+            alvo[0].obs = (alvo[0].obs or "") + f"\n[DJEN {pub.disponibilizada:%d/%m/%Y}] cancelada."
+            pub.situacao, pub.audiencia_id = "cancelada", alvo[0].id
+            pub.nota = "Audiência marcada como Cancelada."
+        else:
+            pub.situacao = "revisar"
+            pub.nota = "Cancelamento/adiamento detectado; confirme qual audiência."
+        return
+
+    if not d:
+        pub.situacao = "revisar"
+        pub.nota = "Menciona audiência, mas não foi possível ler a data."
+        return
+
+    igual = next((a for a in abertas if a.data == d and (not hora or a.hora == hora)), None)
+    if igual:
+        pub.situacao, pub.audiencia_id = "agendada", igual.id
+        pub.nota = "Audiência já cadastrada."
+        return
+    if acao == "redesignada" and len(abertas) == 1:
+        a = abertas[0]
+        antiga = f"{a.data:%d/%m/%Y} {a.hora or ''}".strip()
+        a.data, a.hora = d, hora or a.hora
+        a.obs = (a.obs or "") + f"\n[DJEN {pub.disponibilizada:%d/%m/%Y}] redesignada (antes: {antiga})."
+        pub.situacao, pub.audiencia_id = "atualizada", a.id
+        pub.nota = f"Remarcada de {antiga}."
+        return
+
+    a = Audiencia(
+        data=d, hora=hora, advogado=os.environ.get("DJEN_ADVOGADO", ""),
+        cliente=pub.cliente or "", tipo=info["tipo"] or "", vara=pub.orgao or "",
+        status="Agendada", processo=pub.processo, origem="djen",
+        obs=f"Proc. {pub.processo_fmt or pub.processo or ''}" + (f" · {rotulo}" if rotulo else "") +
+            f"\n[DJEN {pub.disponibilizada:%d/%m/%Y}]",
+    )
+    db.session.add(a)
+    db.session.flush()
+    pub.audiencia_id = a.id
+    if acao == "redesignada":
+        pub.situacao, pub.nota = "revisar", "Redesignação sem audiência anterior única; criada nova — confira duplicidade."
+    else:
+        pub.situacao, pub.nota = "agendada", "Audiência criada na agenda."
+
+
+def sincronizar_djen(dias=3, fetch=None):
+    """Baixa as publicações dos últimos ``dias`` e trata as ainda não vistas."""
+    hoje = date.today()
+    kw = dict(oab=os.environ.get("DJEN_OAB"), uf_oab=os.environ.get("DJEN_UF", "SP"),
+              nome_advogado=os.environ.get("DJEN_NOME"),
+              tribunal=os.environ.get("DJEN_TRIBUNAL") or None)
+    if fetch:
+        kw["fetch"] = fetch
+    itens = djen.buscar_comunicacoes(hoje - timedelta(days=dias), hoje, **kw)
+
+    res = {"baixadas": len(itens), "novas": 0, "agendadas": 0, "atualizadas": 0,
+           "canceladas": 0, "revisar": 0}
+    conhecidos = {r[0] for r in db.session.query(Publicacao.djen_id).all()}
+    for it in sorted(itens, key=lambda x: x.get("data_disponibilizacao") or ""):
+        did = str(it.get("id") or it.get("hash") or "")
+        if not did or did in conhecidos:
+            continue
+        conhecidos.add(did)
+        try:
+            disp = date.fromisoformat((it.get("data_disponibilizacao") or "")[:10])
+        except ValueError:
+            disp = hoje
+        texto = djen.limpar_html(it.get("texto"))
+        pub = Publicacao(
+            djen_id=did, disponibilizada=disp, tribunal=it.get("siglaTribunal"),
+            orgao=(it.get("nomeOrgao") or "")[:250],
+            processo=_somente_digitos(it.get("numero_processo")),
+            processo_fmt=it.get("numeroprocessocommascara") or it.get("numero_processo"),
+            tipo_com=(it.get("tipoComunicacao") or "")[:80],
+            classe=(it.get("nomeClasse") or "")[:150],
+            cliente=djen.cliente_da_comunicacao(it)[:200],
+            texto=texto, link=(it.get("link") or "")[:300],
+        )
+        db.session.add(pub)
+        tratar_publicacao(pub, djen.interpretar(texto))
+        res["novas"] += 1
+        chave = {"agendada": "agendadas", "atualizada": "atualizadas",
+                 "cancelada": "canceladas", "revisar": "revisar"}.get(pub.situacao)
+        if chave:
+            res[chave] += 1
+    db.session.commit()
+    return res
+
+
+@app.route("/publicacoes")
+def publicacoes():
+    sit = request.args.get("sit", "")
+    q = Publicacao.query
+    if sit == "pendentes":
+        q = q.filter(Publicacao.lida.is_(False))
+    elif sit:
+        q = q.filter_by(situacao=sit)
+    itens = q.order_by(Publicacao.disponibilizada.desc(), Publicacao.id.desc()).limit(300).all()
+    return render_template("publicacoes.html", itens=itens, sit=sit,
+                           configurado=bool(os.environ.get("DJEN_OAB") or os.environ.get("DJEN_NOME")))
+
+
+@app.route("/publicacoes/<int:id>/lida", methods=["POST"])
+def publicacao_lida(id):
+    p = Publicacao.query.get_or_404(id)
+    p.lida = not p.lida
+    db.session.commit()
+    return redirect(request.referrer or url_for("publicacoes"))
+
+
+@app.route("/sync", methods=["POST"])
+def sync_manual():
+    try:
+        r = sincronizar_djen(int(request.form.get("dias", 3)))
+    except djen.DjenErro as e:
+        return render_template("publicacoes.html", itens=[], sit="", erro=str(e),
+                               configurado=False), 502
+    return redirect(url_for("publicacoes", ok=f"{r['novas']} nova(s): {r['agendadas']} agendada(s), "
+                            f"{r['atualizadas']} remarcada(s), {r['canceladas']} cancelada(s), "
+                            f"{r['revisar']} p/ revisar"))
+
+
+@app.route("/api/sync", methods=["GET", "POST"])
+def api_sync():
+    """Para agendadores (cron do Railway etc.): /api/sync?token=SYNC_TOKEN&dias=3"""
+    token = os.environ.get("SYNC_TOKEN")
+    if not token or request.values.get("token") != token:
+        return jsonify({"erro": "não autorizado"}), 401
+    try:
+        return jsonify(sincronizar_djen(int(request.values.get("dias", 3))))
+    except djen.DjenErro as e:
+        return jsonify({"erro": str(e)}), 502
+
+
 @app.route("/importar", methods=["POST"])
 def importar():
     EXCEL = r"G:\Meu Drive\escritorio MC Novo\aUDIENCIAS 1.0.xlsx"
@@ -193,6 +380,7 @@ def importar():
 
 with app.app_context():
     db.create_all()
+    migrar_colunas()
     if Audiencia.query.count() == 0:
         EXCEL = r"G:\Meu Drive\escritorio MC Novo\aUDIENCIAS 1.0.xlsx"
         if os.path.exists(EXCEL):
